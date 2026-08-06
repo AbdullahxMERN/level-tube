@@ -7,21 +7,26 @@ import { asynchandler } from "../utils/asynchandler.js";
 import { uploadOnCloud, deleteFromCloudinary } from "../utils/file.js";
 
 const getAllVideos = asynchandler(async (req, res) => {
-  console.log("get videos start");
   let {
     page = 1,
     limit = 10,
     query,
     sortBy = "createdAt",
-    sortType = "asc",
+    sortType = "desc",
     userId,
   } = req.query;
-  //TODO: get all videos based on query, sort, pagination
 
   const filter = {};
 
   if (userId) {
     filter.owner = userId;
+    // If requester is not the channel owner, only return public videos
+    if (!req.user || req.user._id.toString() !== userId.toString()) {
+      filter.isPublic = { $ne: false };
+    }
+  } else {
+    // General video feed / search — only show public videos
+    filter.isPublic = { $ne: false };
   }
 
   if (query) {
@@ -47,7 +52,7 @@ const getAllVideos = asynchandler(async (req, res) => {
 
 const publishAVideo = asynchandler(async (req, res) => {
   const { title, description } = req.body;
-  // TODO: get video, upload to cloudinary, create video
+
   if (!req.files) {
     throw new apiError(400, "video file missing");
   }
@@ -57,8 +62,7 @@ const publishAVideo = asynchandler(async (req, res) => {
   }
 
   const videoLocalPath = req.files.video?.[0].path;
-
-  const thumbnailLocalPath = await req.files.thumbnail?.[0].path;
+  const thumbnailLocalPath = req.files.thumbnail?.[0].path;
 
   if (!(videoLocalPath || thumbnailLocalPath)) {
     throw new apiError(400, "files are missing");
@@ -86,16 +90,28 @@ const publishAVideo = asynchandler(async (req, res) => {
       new apiRes(
         200,
         upVideo,
-        "video and thumbnail are successfully  uploaded to cloudinary",
+        "video and thumbnail uploaded successfully",
       ),
     );
-}); //Project break due to exams
+});
+
 const getVideoById = asynchandler(async (req, res) => {
   const { videoId } = req.params;
+  if (!videoId || !isValidObjectId(videoId)) {
+    throw new apiError(400, "Invalid video ID");
+  }
 
   const video = await Video.findById(videoId);
   if (!video) {
     throw new apiError(404, "video not existing");
+  }
+
+  // Privacy check: if video is private, only owner can access
+  if (video.isPublic === false) {
+    const isOwner = req.user && req.user._id.toString() === video.owner.toString();
+    if (!isOwner) {
+      throw new apiError(403, "This video is private");
+    }
   }
 
   if (req.user?._id) {
@@ -126,16 +142,21 @@ const getVideoById = asynchandler(async (req, res) => {
 
   return res
     .status(200)
-    .json(new apiRes(200, videoById, "video successfully fetched by id "));
+    .json(new apiRes(200, videoById, "video successfully fetched by id"));
 });
+
 const updateVideo = asynchandler(async (req, res) => {
   const { videoId } = req.params;
-  //TODO: update video details like title, description, thumbnail
 
   const videoById = await Video.findById(videoId);
 
   if (!videoById) {
     throw new apiError(404, "video not existing");
+  }
+
+  // Check ownership
+  if (videoById.owner.toString() !== req.user._id.toString()) {
+    throw new apiError(403, "Unauthorized to edit this video");
   }
 
   const { title, description } = req.body;
@@ -152,7 +173,6 @@ const updateVideo = asynchandler(async (req, res) => {
   let newthu;
   if (req.files?.thumbnail?.length > 0) {
     const thumbnailLocalPath = req.files.thumbnail?.[0].path;
-
     const thumbnail = await uploadOnCloud(thumbnailLocalPath);
 
     if (!thumbnail) {
@@ -162,29 +182,34 @@ const updateVideo = asynchandler(async (req, res) => {
   }
 
   const upVideo = await Video.findByIdAndUpdate(
-    videoById,
+    videoId,
     {
       thumbnail: newthu || videoById.thumbnail,
       title: newtitle || videoById.title,
       description: newdesc || videoById.description,
     },
-    { returnDocument: "after" },
+    { new: true },
   );
 
   return res
     .status(200)
-    .json(new apiRes(200, upVideo, "video details updaeted successfully"));
+    .json(new apiRes(200, upVideo, "video details updated successfully"));
 });
 
 const deleteVideo = asynchandler(async (req, res) => {
   const { videoId } = req.params;
 
-  //TODO: delete video
-  const video = await Video.findByIdAndDelete(videoId);
-
+  const video = await Video.findById(videoId);
   if (!video) {
-    throw new apiError(500, "erorr in delting video");
+    throw new apiError(404, "Video not found");
   }
+
+  if (video.owner.toString() !== req.user._id.toString()) {
+    throw new apiError(403, "Unauthorized to delete this video");
+  }
+
+  await Video.findByIdAndDelete(videoId);
+
   if (video.videoFile) {
     await deleteFromCloudinary(video.videoFile);
   }
@@ -199,24 +224,25 @@ const deleteVideo = asynchandler(async (req, res) => {
 
 const togglePublishStatus = asynchandler(async (req, res) => {
   const { videoId } = req.params;
-  if (!videoId) {
-    throw new Error(500, "error in finding video");
+  if (!videoId || !isValidObjectId(videoId)) {
+    throw new apiError(400, "Invalid video ID");
   }
   const video = await Video.findById(videoId);
-  const update = await Video.findOneAndUpdate(
-    video,
-    {
-      isPublic: !video.isPublic,
-    },
-    {
-      returnDocument: "after",
-    },
-  );
+  if (!video) {
+    throw new apiError(404, "Video not found");
+  }
 
-  res
+  if (video.owner.toString() !== req.user._id.toString()) {
+    throw new apiError(403, "Unauthorized to toggle publish status");
+  }
+
+  video.isPublic = !video.isPublic;
+  await video.save();
+
+  return res
     .status(200)
     .json(
-      new apiRes(200, video, "video is publish status is toggled successfully"),
+      new apiRes(200, video, "video publish status toggled successfully"),
     );
 });
 
