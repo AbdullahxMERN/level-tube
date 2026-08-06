@@ -1,20 +1,22 @@
 import { Router } from "express";
 
 import { upload } from "../middlewares/multer.middlewares.js";
-import { getAllVideos } from "../controllers/video.controller.js";
-import { publishAVideo } from "../controllers/video.controller.js";
-import { getVideoById } from "../controllers/video.controller.js";
-import { updateVideo } from "../controllers/video.controller.js";
-import { deleteVideo } from "../controllers/video.controller.js";
-import { togglePublishStatus } from "../controllers/video.controller.js";
+import {
+  getAllVideos,
+  publishAVideo,
+  getVideoById,
+  updateVideo,
+  deleteVideo,
+  togglePublishStatus,
+} from "../controllers/video.controller.js";
 import {
   verifyJwt,
   verifyJwtOptional,
 } from "../middlewares/auth.middlewares.js";
-const router = Router();
-// Apply verifyJWT middleware to all routes in this file
 
-router.route("/").get(getAllVideos);
+const router = Router();
+
+router.route("/").get(verifyJwtOptional, getAllVideos);
 
 router.route("/upload").post(
   verifyJwt,

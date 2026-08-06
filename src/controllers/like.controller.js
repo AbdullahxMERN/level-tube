@@ -6,20 +6,21 @@ import { asynchandler } from "../utils/asynchandler.js";
 
 const toggleVideoLike = asynchandler(async (req, res) => {
   const { videoId } = req.params;
-
-  //TODO: toggle like on video
+  if (!videoId || !isValidObjectId(videoId)) {
+    throw new apiError(400, "Invalid video ID");
+  }
 
   const vid = await Like.findOne({
     video: videoId,
     likedBy: req.user._id,
   });
   if (vid) {
-    const vidremovefromlike = await Like.findOneAndDelete({
+    await Like.findOneAndDelete({
       video: videoId,
       likedBy: req.user._id,
     });
   } else {
-    const addvidtlike = await Like.create({
+    await Like.create({
       video: videoId,
       likedBy: req.user._id,
     });
@@ -31,43 +32,84 @@ const toggleVideoLike = asynchandler(async (req, res) => {
 
 const toggleCommentLike = asynchandler(async (req, res) => {
   const { commentId } = req.params;
-  //TODO: toggle like on comment
+  const userId = req.user._id;
 
-  const com = await Like.findOne({
-    comment: commentId,
-    likedBy: req.user._id,
-  });
-  if (com) {
-    const comremovefromlike = await Like.findOneAndDelete({
-      comment: commentId,
-      likedBy: req.user._id,
-    });
-  } else {
-    const addcomtlike = await Like.create({
-      comment: commentId,
-      likedBy: req.user._id,
-    });
+  if (!commentId) {
+    throw new apiError(400, "Comment ID is required");
   }
+
+  const commentObjId = isValidObjectId(commentId)
+    ? new mongoose.Types.ObjectId(commentId)
+    : commentId;
+
+  // Find any existing like by this user for this comment (supporting ObjectId or String)
+  // Use $and to combine both $or conditions — JS objects cannot have duplicate keys
+  const existingLikes = await Like.find({
+    $and: [
+      {
+        $or: [
+          { comment: commentId },
+          { comment: commentObjId },
+        ],
+      },
+      {
+        $or: [
+          { likedBy: userId },
+          { likedBy: userId.toString() },
+        ],
+      },
+    ],
+  });
+
+  let isLiked = false;
+
+  if (existingLikes.length > 0) {
+    // Delete any existing likes to toggle off and clean duplicates
+    const idsToDelete = existingLikes.map((l) => l._id);
+    await Like.deleteMany({ _id: { $in: idsToDelete } });
+    isLiked = false;
+  } else {
+    // Create single clean like record using ObjectId
+    await Like.create({
+      comment: commentObjId,
+      likedBy: userId,
+    });
+    isLiked = true;
+  }
+
+  // Get total count of likes for this comment from DB
+  const likesCount = await Like.countDocuments({
+    $or: [
+      { comment: commentId },
+      { comment: commentObjId },
+    ],
+  });
+
   return res
     .status(200)
-    .json(new apiRes(200, "like on comment is toggled successfully"));
+    .json(
+      new apiRes(
+        200,
+        { isLiked, likesCount },
+        "like on comment is toggled successfully",
+      ),
+    );
 });
 
 const toggleTweetLike = asynchandler(async (req, res) => {
   const { tweetId } = req.params;
-  //TODO: toggle like on tweet
 
   const twe = await Like.findOne({
     tweet: tweetId,
     likedBy: req.user._id,
   });
   if (twe) {
-    const tweremovefromlike = await Like.findOneAndDelete({
+    await Like.findOneAndDelete({
       tweet: tweetId,
       likedBy: req.user._id,
     });
   } else {
-    const addtwelike = await Like.create({
+    await Like.create({
       tweet: tweetId,
       likedBy: req.user._id,
     });
@@ -78,7 +120,6 @@ const toggleTweetLike = asynchandler(async (req, res) => {
 });
 
 const getLikedVideos = asynchandler(async (req, res) => {
-  //TODO: get all liked videos
   const user = req.user._id;
   const allLikedVideos = await Like.find({
     likedBy: user,
