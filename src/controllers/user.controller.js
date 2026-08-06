@@ -370,11 +370,12 @@ const avatarChange = asynchandler(async (req, res) => {
   if (!avatar?.url) {
     throw new apiError(400, "avatar upload failed");
   }
+  const avatarUrl = (avatar?.secure_url || avatar?.url || "").replace(/^http:\/\//, "https://");
   const usert = await User.findByIdAndUpdate(
     req.user._id,
     {
       $set: {
-        avatar: avatar.url,
+        avatar: avatarUrl,
       },
     },
     {
@@ -396,11 +397,12 @@ const coverImageChnage = asynchandler(async (req, res) => {
   if (!coverImage?.url) {
     throw new apiError(400, "cover image upload failed");
   }
+  const coverImageUrl = (coverImage?.secure_url || coverImage?.url || "").replace(/^http:\/\//, "https://");
   const user = await User.findByIdAndUpdate(
     req.user._id,
     {
       $set: {
-        coverImage: coverImage.url,
+        coverImage: coverImageUrl,
       },
     },
     {

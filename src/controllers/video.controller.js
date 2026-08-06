@@ -74,9 +74,12 @@ const publishAVideo = asynchandler(async (req, res) => {
     throw new apiError(400, "files are required");
   }
 
+  const videoFileUrl = (video?.secure_url || video?.url || "").replace(/^http:\/\//, "https://");
+  const thumbnailUrl = (thumbnail?.secure_url || thumbnail?.url || "").replace(/^http:\/\//, "https://");
+
   const upVideo = await Video.create({
-    videoFile: video?.secure_url,
-    thumbnail: thumbnail?.secure_url,
+    videoFile: videoFileUrl,
+    thumbnail: thumbnailUrl,
     title,
     description,
     durtion: video?.duration,

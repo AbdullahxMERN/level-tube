@@ -18,8 +18,13 @@ const uploadOnCloud = async (localPath) => {
     if (!localPath) return null;
     const response = await cloudinary.uploader.upload(localPath, {
       resource_type: "auto",
+      secure: true, // Force HTTPS secure_url
     });
     fs.unlinkSync(localPath);
+    // Ensure URL is HTTPS
+    if (response && response.url && response.url.startsWith("http://")) {
+      response.url = response.url.replace("http://", "https://");
+    }
     return response;
   } catch (error) {
     console.error("Cloudinary upload error:", error.message);
