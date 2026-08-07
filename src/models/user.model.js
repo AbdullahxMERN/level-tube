@@ -57,6 +57,12 @@ const userSchema = new Schema(
       default: "local",
     },
 
+    firebaseUid: {
+      type: String,
+      index: true,
+      sparse: true,
+    },
+
     refreshToken: {
       type: String,
     },

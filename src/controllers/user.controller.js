@@ -151,13 +151,16 @@ const googleLogin = asynchandler(async (req, res) => {
     throw new apiError(401, "Invalid or expired Google token");
   }
 
-  const { email, name, picture, email_verified } = decoded;
+  const { email, name, picture, sub, uid } = decoded;
+  const firebaseUid = uid || sub;
 
   if (!email) {
     throw new apiError(400, "Google account has no email");
   }
 
-  let user = await User.findOne({ email });
+  let user = await User.findOne({
+    $or: [{ firebaseUid }, { email }],
+  });
 
   if (!user) {
     const baseUserName = email
@@ -186,32 +189,27 @@ const googleLogin = asynchandler(async (req, res) => {
       email,
       avatar: avatarUrl,
       authProvider: "google",
+      firebaseUid,
     });
+  } else if (!user.firebaseUid && firebaseUid) {
+    user.firebaseUid = firebaseUid;
+    user.authProvider = "google";
+    await user.save({ validateBeforeSave: false });
   }
-
-  const { refreshToken, accessToken } = await AccessAndRefreshTokens(user);
 
   const loggedInUser = await User.findById(user._id).select(
     "-password -refreshToken",
   );
 
-  const options = {
-    httpOnly: true,
-    secure: true,
-    sameSite: "none",
-  };
-
   return res
     .status(200)
-    .cookie("accessToken", accessToken, options)
-    .cookie("refreshToken", refreshToken, options)
     .json(
       new apiRes(
         200,
         {
           user: loggedInUser,
-          accessToken,
-          refreshToken,
+          firebaseToken: idToken,
+          authProvider: "google",
         },
         "Google login successful",
       ),
