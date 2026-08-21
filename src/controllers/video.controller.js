@@ -1,6 +1,7 @@
 import mongoose, { isValidObjectId } from "mongoose";
 import { Video } from "../models/video.model.js";
 import { User } from "../models/user.model.js";
+import { Like } from "../models/like.model.js";
 import { apiRes } from "../utils/apiRes.js";
 import { apiError } from "../utils/apiError.js";
 import { asynchandler } from "../utils/asynchandler.js";
@@ -9,7 +10,7 @@ import { uploadOnCloud, deleteFromCloudinary } from "../utils/file.js";
 const getAllVideos = asynchandler(async (req, res) => {
   let {
     page = 1,
-    limit = 10,
+    limit,
     query,
     sortBy = "createdAt",
     sortType = "desc",
@@ -35,15 +36,20 @@ const getAllVideos = asynchandler(async (req, res) => {
       $options: "i",
     };
   }
-  const pages = parseInt(page, 10);
-  const limits = parseInt(limit, 10);
-  const videos = await Video.find(filter)
+
+  let videoQuery = Video.find(filter)
     .populate("owner", "userName fullName avatar email")
     .sort({
       [sortBy]: sortType === "asc" ? 1 : -1,
-    })
-    .skip((pages - 1) * limits)
-    .limit(limits);
+    });
+
+  if (limit) {
+    const pages = parseInt(page || 1, 10);
+    const limits = parseInt(limit, 10);
+    videoQuery = videoQuery.skip((pages - 1) * limits).limit(limits);
+  }
+
+  const videos = await videoQuery;
 
   return res
     .status(200)
@@ -143,9 +149,33 @@ const getVideoById = asynchandler(async (req, res) => {
     "userName fullName avatar email",
   );
 
+  const videoObjId = isValidObjectId(videoId)
+    ? new mongoose.Types.ObjectId(videoId)
+    : videoId;
+
+  const videoObj = videoById.toObject();
+
+  const likesCount = await Like.countDocuments({
+    $or: [{ video: videoId }, { video: videoObjId }],
+  });
+  videoObj.likesCount = likesCount;
+
+  if (req.user?._id) {
+    const userId = req.user._id;
+    const userLike = await Like.findOne({
+      $and: [
+        { $or: [{ video: videoId }, { video: videoObjId }] },
+        { $or: [{ likedBy: userId }, { likedBy: userId.toString() }] },
+      ],
+    });
+    videoObj.isLiked = !!userLike;
+  } else {
+    videoObj.isLiked = false;
+  }
+
   return res
     .status(200)
-    .json(new apiRes(200, videoById, "video successfully fetched by id"));
+    .json(new apiRes(200, videoObj, "video successfully fetched by id"));
 });
 
 const updateVideo = asynchandler(async (req, res) => {

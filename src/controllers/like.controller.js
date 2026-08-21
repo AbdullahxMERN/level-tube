@@ -6,28 +6,54 @@ import { asynchandler } from "../utils/asynchandler.js";
 
 const toggleVideoLike = asynchandler(async (req, res) => {
   const { videoId } = req.params;
+  const userId = req.user._id;
+
   if (!videoId || !isValidObjectId(videoId)) {
     throw new apiError(400, "Invalid video ID");
   }
 
-  const vid = await Like.findOne({
-    video: videoId,
-    likedBy: req.user._id,
+  const videoObjId = isValidObjectId(videoId)
+    ? new mongoose.Types.ObjectId(videoId)
+    : videoId;
+
+  const existingLikes = await Like.find({
+    $and: [
+      {
+        $or: [{ video: videoId }, { video: videoObjId }],
+      },
+      {
+        $or: [{ likedBy: userId }, { likedBy: userId.toString() }],
+      },
+    ],
   });
-  if (vid) {
-    await Like.findOneAndDelete({
-      video: videoId,
-      likedBy: req.user._id,
-    });
+
+  let isLiked = false;
+
+  if (existingLikes.length > 0) {
+    const idsToDelete = existingLikes.map((l) => l._id);
+    await Like.deleteMany({ _id: { $in: idsToDelete } });
+    isLiked = false;
   } else {
     await Like.create({
-      video: videoId,
-      likedBy: req.user._id,
+      video: videoObjId,
+      likedBy: userId,
     });
+    isLiked = true;
   }
+
+  const likesCount = await Like.countDocuments({
+    $or: [{ video: videoId }, { video: videoObjId }],
+  });
+
   return res
     .status(200)
-    .json(new apiRes(200, "like on video is toggled successfully"));
+    .json(
+      new apiRes(
+        200,
+        { isLiked, likesCount },
+        "like on video is toggled successfully",
+      ),
+    );
 });
 
 const toggleCommentLike = asynchandler(async (req, res) => {
