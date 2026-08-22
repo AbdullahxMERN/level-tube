@@ -24,13 +24,21 @@ const userRegister = asynchandler(async (req, res) => {
   const { fullName, email, userName, password } = req.body;
 
   if ([userName, email, fullName, password].some((all) => all?.trim() === "")) {
-    throw new apiError(401, "all requirements needs");
+    throw new apiError(401, "All fields are required");
   }
 
-  const existing = await User.findOne({ $or: [{ userName }, { email }] });
+  const cleanUserName = userName.trim().toLowerCase().replace(/\s+/g, "");
+  const cleanEmail = email.trim().toLowerCase();
+
+  const existing = await User.findOne({
+    $or: [{ userName: cleanUserName }, { email: cleanEmail }],
+  });
 
   if (existing) {
-    throw new apiError(409, "alredy taken");
+    if (existing.userName === cleanUserName) {
+      throw new apiError(409, "Username already taken");
+    }
+    throw new apiError(409, "Email already registered");
   }
   if (!req.files?.avatar?.length) {
     throw new apiError(400, "avatar missed");
@@ -322,26 +330,30 @@ const currentUser = asynchandler(async (req, res) => {
 
 const updateDetails = asynchandler(async (req, res) => {
   const { userName, fullName, email } = req.body;
-  if (!fullName) {
-    throw new apiError(400, "fullName is required");
+  if (!fullName || !fullName.trim()) {
+    throw new apiError(400, "Full name is required");
   }
 
-  const updateFields = { fullName };
+  const updateFields = { fullName: fullName.trim() };
 
-  if (userName && userName !== req.user.userName) {
-    const existing = await User.findOne({ userName });
-    if (existing) {
-      throw new apiError(409, "Username already taken");
+  if (userName && userName.trim()) {
+    const cleanUserName = userName.trim().toLowerCase().replace(/\s+/g, "");
+    if (cleanUserName !== req.user.userName) {
+      const existing = await User.findOne({ userName: cleanUserName });
+      if (existing && existing._id.toString() !== req.user._id.toString()) {
+        throw new apiError(409, "Username already taken");
+      }
+      updateFields.userName = cleanUserName;
     }
-    updateFields.userName = userName.toLowerCase().replace(/\s+/g, "");
   }
 
-  if (email && email !== req.user.email) {
-    const existing = await User.findOne({ email });
-    if (existing) {
+  if (email && email.trim() && email !== req.user.email) {
+    const cleanEmail = email.trim().toLowerCase();
+    const existing = await User.findOne({ email: cleanEmail });
+    if (existing && existing._id.toString() !== req.user._id.toString()) {
       throw new apiError(409, "Email already registered");
     }
-    updateFields.email = email;
+    updateFields.email = cleanEmail;
   }
 
   const user = await User.findByIdAndUpdate(
