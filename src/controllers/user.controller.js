@@ -249,25 +249,41 @@ const userLggedOut = asynchandler(async (req, res) => {
 });
 
 const refreshAccessToken = asynchandler(async (req, res) => {
-  const userToken = req.body?.refreshToken || req.cookies.refreshToken;
+  // Token comes from the httpOnly cookie set by the backend on login/register.
+  const userToken = req.cookies.refreshToken;
   if (!userToken) {
-    throw new apiError(401, "unathoraized request");
+    throw new apiError(401, "Unauthorized request: no refresh token");
   }
 
-  const decoded = await jwt.verify(userToken, process.env.REFERSH_TOKEN_SECRET);
+  // Wrap verify in try/catch — an expired or tampered token throws instead of returning null.
+  let decoded;
+  try {
+    decoded = jwt.verify(userToken, process.env.REFERSH_TOKEN_SECRET);
+  } catch {
+    throw new apiError(401, "Refresh token is invalid or expired");
+  }
 
   const user = await User.findById(decoded._id);
-
-  if (userToken !== user.refreshToken) {
-    throw new apiError(401, "your token is expired");
+  if (!user) {
+    throw new apiError(401, "User not found");
   }
+
+  // Compare incoming cookie token with the one saved in DB.
+  // If they don't match the user already logged out or tokens were rotated elsewhere.
+  if (userToken !== user.refreshToken) {
+    throw new apiError(401, "Refresh token has already been used or revoked");
+  }
+
+  // Issue brand-new access + refresh tokens and rotate the DB entry.
   const { accessToken, refreshToken: newRefreshToken } =
     await AccessAndRefreshTokens(user);
+
   const options = {
     httpOnly: true,
     secure: true,
     sameSite: "none",
   };
+
   return res
     .status(200)
     .cookie("accessToken", accessToken, options)
@@ -275,11 +291,8 @@ const refreshAccessToken = asynchandler(async (req, res) => {
     .json(
       new apiRes(
         200,
-        {
-          accessToken,
-          refreshToken: newRefreshToken,
-        },
-        "access token renew",
+        { accessToken, refreshToken: newRefreshToken },
+        "Tokens refreshed successfully",
       ),
     );
 });
